@@ -96,6 +96,8 @@ int boot_iop_with_modules(void) {
   }
   while (!SifIopSync()) {
   }
+  /* Let the freshly reset IOP settle before starting RPC servers. */
+  delay_ms(200);
   SifInitRpc(0);
   SifLoadFileInit();
   SifInitIopHeap();
@@ -105,50 +107,39 @@ int boot_iop_with_modules(void) {
   sbv_patch_disable_prefix_check();
 
   int fails = 0;
-  int step = 0;
 
-  draw_boot_step(step, "Loading core I/O drivers...");
+  draw_boot_step(0, "Loading core I/O drivers...");
   fails +=
       load_irx("iomanX", iomanX_irx, size_iomanX_irx, 0, NULL, &err_row) < 0;
-  draw_boot_step(++step, "Loading core I/O drivers...");
   fails +=
       load_irx("fileXio", fileXio_irx, size_fileXio_irx, 0, NULL, &err_row) < 0;
   fileXioInit();
-  draw_boot_step(++step, "Loading power management...");
   fails += load_irx("poweroff", poweroff_irx, size_poweroff_irx, 0, NULL,
                     &err_row) < 0;
   poweroffInit();
 
-  draw_boot_step(++step, "Loading HDD & HDLFS drivers...");
+  draw_boot_step(3, "Loading HDD & HDLFS drivers...");
   fails +=
       load_irx("ps2dev9", ps2dev9_irx, size_ps2dev9_irx, 0, NULL, &err_row) < 0;
-  draw_boot_step(++step, "Loading HDD & HDLFS drivers...");
   fails +=
       load_irx("ps2atad", ps2atad_irx, size_ps2atad_irx, 0, NULL, &err_row) < 0;
-  draw_boot_step(++step, "Loading HDD & HDLFS drivers...");
   fails += load_irx("ps2hdd-hdl", ps2hdd_hdl_irx, size_ps2hdd_hdl_irx,
                     sizeof(ps2hdd_args), ps2hdd_args, &err_row) < 0;
-  draw_boot_step(++step, "Loading HDD & HDLFS drivers...");
   fails += load_irx("hdlfs", hdlfs_irx, size_hdlfs_irx, 0, NULL, &err_row) < 0;
 
-  draw_boot_step(++step, "Loading USB mass-storage drivers...");
+  draw_boot_step(7, "Loading USB mass-storage drivers...");
   fails += load_irx("usbd", usbd_irx, size_usbd_irx, 0, NULL, &err_row) < 0;
-  draw_boot_step(++step, "Loading USB mass-storage drivers...");
   fails += load_irx("bdm", bdm_irx, size_bdm_irx, 0, NULL, &err_row) < 0;
-  draw_boot_step(++step, "Loading USB mass-storage drivers...");
   fails += load_irx("bdmfs_fatfs", bdmfs_fatfs_irx, size_bdmfs_fatfs_irx, 0,
                     NULL, &err_row) < 0;
-  draw_boot_step(++step, "Loading USB mass-storage drivers...");
   fails += load_irx("usbmass_bd", usbmass_bd_irx, size_usbmass_bd_irx, 0, NULL,
                     &err_row) < 0;
 
-  draw_boot_step(++step, "Loading DualShock 2 controller drivers...");
+  draw_boot_step(11, "Loading DualShock 2 controller drivers...");
   fails +=
       load_irx("sio2man", sio2man_irx, size_sio2man_irx, 0, NULL, &err_row) < 0;
-  draw_boot_step(++step, "Loading DualShock 2 controller drivers...");
   fails +=
       load_irx("padman", padman_irx, size_padman_irx, 0, NULL, &err_row) < 0;
-  step++;
 
   if (fails == 0) {
     ui_draw_split_row(IOP_PROG_LABEL_ROW, "System modules ready", UI_COL_OK,

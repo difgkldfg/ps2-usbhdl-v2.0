@@ -74,14 +74,18 @@ void ui_fg(uint32_t color) {
 }
 
 void ui_clear(void) {
+  int y;
   scr_setbgcolor(UI_COL_BG);
   scr_setfontcolor(UI_COL_TEXT);
-  scr_clear();
+  for (y = 0; y < 28; y++)
+    scr_clearline(y);
   scr_setXY(UI_LEFT_COL, UI_BODY_ROW);
 }
 
 void ui_theme_init(void) {
   init_scr();
+  /* Give the GS and TV video mode a moment to settle before clearing. */
+  delay_ms(100);
   scr_setCursor(0);
   ui_clear();
 }
