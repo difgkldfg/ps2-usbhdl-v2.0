@@ -484,6 +484,8 @@ void ui_draw_hdd_card(float y, const ui_hdd_info_t *info) {
   int used_pct = info->total_mb > 0
                      ? (int)(((uint64_t)used_mb * 100ULL) / info->total_mb)
                      : 0;
+  if (used_pct < 0)
+    used_pct = 0;
   if (used_pct > 100)
     used_pct = 100;
 
@@ -500,7 +502,7 @@ void ui_draw_hdd_card(float y, const ui_hdd_info_t *info) {
 
   char cap[64];
   snprintf(cap, sizeof(cap), "%s free  /  %s", free_s, total_s);
-  char pct_s[16];
+  char pct_s[20];
   snprintf(pct_s, sizeof(pct_s), "%d%% used", used_pct);
   char meta[136];
   snprintf(meta, sizeof(meta), "Max part: %s   |   PFS (%d): %s", max_s,
@@ -922,7 +924,7 @@ int pick_items(const char *section, const char *header_right,
       /* Status / scroll hint line */
       float sy = gfx_screen_h() - 66.0f;
       if (has_scroll) {
-        char st[48];
+        char st[56];
         snprintf(st, sizeof(st), "Showing %d-%d of %d", top + 1, top + visible,
                  count);
         gfx_text(x + 2.0f, sy, 0.88f, GFX_COL_MUTED, st);
