@@ -26,9 +26,13 @@ EE_OBJS = $(EE_BUILD_DIR)/main.o \
           $(EE_BUILD_DIR)/iso.o \
           $(EE_BUILD_DIR)/hdl.o \
           $(EE_BUILD_DIR)/ui.o \
+          $(EE_BUILD_DIR)/ui_gfx.o \
           $(IRX_OBJS)
 
-EE_LIBS = -ldebug -lhdd -lpoweroff -lfileXio -lpatches -lpad
+GSKIT ?= $(PS2DEV)/gsKit
+EE_INCS += -I$(GSKIT)/include
+EE_LDFLAGS += -L$(GSKIT)/lib
+EE_LIBS = -lgskit -ldmakit -lhdd -lpoweroff -lfileXio -lpatches -lpad
 
 # Tighten warnings beyond Makefile.eeglobal's default -Wall.
 EE_CFLAGS += -Wextra -Werror -Wno-unused-parameter
