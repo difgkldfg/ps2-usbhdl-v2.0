@@ -199,15 +199,15 @@ static int prep_add_step(ui_prep_step_t *steps, int *count, const char *label,
   } else {
     (*count)++;
   }
-  snprintf(steps[idx].label, sizeof(steps[idx].label), "%s", label);
-  snprintf(steps[idx].status, sizeof(steps[idx].status), "%s", status);
+  snprintf(steps[idx].label, sizeof(steps[idx].label), "%.63s", label);
+  snprintf(steps[idx].status, sizeof(steps[idx].status), "%.19s", status);
   steps[idx].tone = tone;
   return idx;
 }
 
 static void prep_set_step(ui_prep_step_t *steps, int idx, const char *status,
                           ui_tone_t tone) {
-  snprintf(steps[idx].status, sizeof(steps[idx].status), "%s", status);
+  snprintf(steps[idx].status, sizeof(steps[idx].status), "%.19s", status);
   steps[idx].tone = tone;
 }
 

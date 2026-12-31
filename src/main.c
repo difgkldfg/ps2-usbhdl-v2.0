@@ -58,9 +58,9 @@ static void fill_plan_card(const char *iso_path, const install_plan_t *plan,
   if (!plan->valid)
     return;
 
-  snprintf(c->title, sizeof(c->title), "%s",
+  snprintf(c->title, sizeof(c->title), "%.32s",
            plan->volume_id[0] ? plan->volume_id : "(untitled)");
-  snprintf(c->partition, sizeof(c->partition), "%s", plan->partition_name);
+  snprintf(c->partition, sizeof(c->partition), "%.32s", plan->partition_name);
 
   if (plan->disc_type == 0x12)
     snprintf(c->media, sizeof(c->media), "CD");
@@ -508,7 +508,7 @@ static void manage_hdl_partitions(void) {
     snprintf(entries[i].tag, sizeof(entries[i].tag), "HDL");
     entries[i].tag_col = GFX_RGBA(32, 76, 148, 118);
     entries[i].tag_fg = GFX_COL_ACCENT;
-    snprintf(entries[i].label, sizeof(entries[i].label), "%s", names[i]);
+    snprintf(entries[i].label, sizeof(entries[i].label), "%.32s", names[i]);
     ui_fmt_size(sizes[i], entries[i].meta, sizeof(entries[i].meta));
   }
 
@@ -572,8 +572,8 @@ static void manage_hdl_partitions(void) {
   for (i = 0; i < n; i++) {
     if (!selected[i])
       continue;
-    snprintf(del_rows[row_count].name, sizeof(del_rows[row_count].name), "%s",
-             names[i]);
+    snprintf(del_rows[row_count].name, sizeof(del_rows[row_count].name),
+             "%.32s", names[i]);
     snprintf(del_rows[row_count].status, sizeof(del_rows[row_count].status),
              "QUEUED");
     del_rows[row_count].tone = UI_TONE_MUTED;
