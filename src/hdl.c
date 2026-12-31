@@ -1,4 +1,3 @@
-#include <debug.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -37,82 +36,35 @@ struct HDLFS_FormatArgs {
   char StartupPath[HDLFS_STARTUP_PTH_LEN];
 };
 
-void show_hdd(void) {
-  int y = scr_getY();
-  if (hddCheckPresent() != 0 || hddCheckFormatted() != 0) {
-    ui_draw_status_card(
-        y, UI_COL_ERR, "  INTERNAL HDD", "  No APA-formatted HDD detected.",
-        "  Check your Network Adapter / HDD and power-cycle the PS2.");
-    scr_setXY(UI_LEFT_COL, y + 5);
+void hdd_fill_ui_info(ui_hdd_info_t *out) {
+  memset(out, 0, sizeof(*out));
+  if (hddCheckPresent() != 0 || hddCheckFormatted() != 0)
     return;
-  }
 
   t_hddInfo info;
   hddGetInfo(&info);
-
-  uint32_t free_mb = (uint32_t)info.hddFree;
-  uint32_t total_mb = (uint32_t)info.hddSize;
-  uint32_t used_mb = (total_mb > free_mb) ? (total_mb - free_mb) : 0;
-  int used_pct =
-      total_mb > 0 ? (int)(((uint64_t)used_mb * 100ULL) / total_mb) : 0;
-  if (used_pct > 100)
-    used_pct = 100;
-
-  uint32_t bar_col = UI_COL_ACCENT;
-  if (used_pct >= 90)
-    bar_col = UI_COL_ERR;
-  else if (used_pct >= 75)
-    bar_col = UI_COL_WARN;
-
-  char free_str[24];
-  char total_str[24];
-  ui_fmt_size(free_mb, free_str, sizeof(free_str));
-  ui_fmt_size(total_mb, total_str, sizeof(total_str));
-
-  char cap_str[64];
-  snprintf(cap_str, sizeof(cap_str), "%s free  /  %s", free_str, total_str);
-
-  ui_draw_card_blank(y, UI_COL_ACCENT, UI_COL_CARD);
-  ui_draw_card_split_row(y + 1, UI_COL_ACCENT, "INTERNAL HDD", UI_COL_ACCENT,
-                         cap_str, UI_COL_TEXT, UI_COL_CARD, 2);
-
-  /* Bar row: 1-col stripe + 2 pad + 56-col bar + 13-col readout = 72 cols. */
-  scr_setbgcolor(UI_COL_BG);
-  scr_clearline(y + 2);
-  scr_setXY(UI_LEFT_COL, y + 2);
-  scr_setbgcolor(UI_COL_ACCENT);
-  scr_setfontcolor(UI_COL_ACCENT);
-  scr_printf(" ");
-  scr_setbgcolor(UI_COL_CARD);
-  scr_setfontcolor(UI_COL_CARD);
-  scr_printf("  ");
-  ui_draw_progress_bar(UI_LEFT_COL + 3, y + 2, 56, used_pct, bar_col,
-                       UI_COL_TRACK);
-  scr_setXY(UI_LEFT_COL + 59, y + 2);
-  scr_setbgcolor(UI_COL_CARD);
-  scr_setfontcolor(UI_COL_MUTED);
-  scr_printf("  %3d%% used  ", used_pct);
-  scr_setbgcolor(UI_COL_BG);
+  out->present = 1;
+  out->free_mb = (uint32_t)info.hddFree;
+  out->total_mb = (uint32_t)info.hddSize;
+  out->max_part_mb = (uint32_t)info.hddMaxPartitionSize;
 
   t_hddFilesystem fs[16];
   int n = hddGetFilesystemList(fs, 16);
-  char meta[UI_CONTENT_W + 1];
-  char max_str[24];
-  ui_fmt_size((uint32_t)info.hddMaxPartitionSize, max_str, sizeof(max_str));
-  size_t off = (size_t)snprintf(meta, sizeof(meta),
-                                "  Max partition: %s   PFS (%d):", max_str, n);
-  int i;
-  for (i = 0; i < n && i < 3 && off + 18 < sizeof(meta); i++) {
-    off += (size_t)snprintf(meta + off, sizeof(meta) - off, " %.12s%s",
-                            fs[i].name, (i + 1 < n && i + 1 < 3) ? "," : "");
+  out->pfs_count = n > 0 ? n : 0;
+  if (out->pfs_count == 0) {
+    snprintf(out->pfs_summary, sizeof(out->pfs_summary), "none");
+    return;
   }
-  if (n > 3 && off + 5 < sizeof(meta))
-    snprintf(meta + off, sizeof(meta) - off, " ...");
-  ui_draw_card_row(y + 3, UI_COL_ACCENT, meta, UI_COL_MUTED, UI_COL_CARD);
-  ui_draw_card_blank(y + 4, UI_COL_ACCENT, UI_COL_CARD);
 
-  ui_fg(UI_COL_TEXT);
-  scr_setXY(UI_LEFT_COL, y + 5);
+  size_t off = 0;
+  int i;
+  for (i = 0; i < n && i < 3 && off + 16 < sizeof(out->pfs_summary); i++) {
+    off += (size_t)snprintf(out->pfs_summary + off,
+                            sizeof(out->pfs_summary) - off, "%s%.12s",
+                            i > 0 ? ", " : "", fs[i].name);
+  }
+  if (n > 3 && off + 5 < sizeof(out->pfs_summary))
+    snprintf(out->pfs_summary + off, sizeof(out->pfs_summary) - off, " ...");
 }
 
 int hdd_get_free_mb(uint32_t *free_mb, uint32_t *total_mb) {
@@ -239,17 +191,27 @@ int list_hdl_partitions(char names[][33], uint32_t sizes_mb[], int max,
   return n;
 }
 
-static void exec_step_row(int *y, const char *label, const char *status,
-                          uint32_t status_col) {
-  if (*y >= UI_STATUS_ROW)
-    *y = UI_BODY_ROW;
-  ui_draw_card_split_row(*y, status_col, label, UI_COL_TEXT, status, status_col,
-                         UI_COL_CARD, 2);
-  (*y)++;
-  scr_setXY(UI_LEFT_COL, *y);
+static int prep_add_step(ui_prep_step_t *steps, int *count, const char *label,
+                         const char *status, ui_tone_t tone) {
+  int idx = *count;
+  if (idx >= UI_MAX_PREP_STEPS) {
+    idx = UI_MAX_PREP_STEPS - 1;
+  } else {
+    (*count)++;
+  }
+  snprintf(steps[idx].label, sizeof(steps[idx].label), "%s", label);
+  snprintf(steps[idx].status, sizeof(steps[idx].status), "%s", status);
+  steps[idx].tone = tone;
+  return idx;
 }
 
-int execute_install(const install_plan_t *plan_in) {
+static void prep_set_step(ui_prep_step_t *steps, int idx, const char *status,
+                          ui_tone_t tone) {
+  snprintf(steps[idx].status, sizeof(steps[idx].status), "%s", status);
+  steps[idx].tone = tone;
+}
+
+int execute_install(const install_plan_t *plan_in, const char *section) {
   /* Mutable copy: on -ENOSPC (fragmented free space) we re-plan
    * with smaller buckets and retry from scratch. */
   install_plan_t plan = *plan_in;
@@ -257,17 +219,21 @@ int execute_install(const install_plan_t *plan_in) {
   char create_cmd[80]; /* hdd0:<name>,,,SIZE,HDL */
   snprintf(hdd_path, sizeof(hdd_path), "hdd0:%s", plan.partition_name);
 
-  int y = scr_getY();
+  ui_prep_step_t steps[UI_MAX_PREP_STEPS];
+  int step_count = 0;
   int last_err = -1;
+
   for (;;) {
     snprintf(create_cmd, sizeof(create_cmd), "%s,,,%s,HDL", hdd_path,
              plan.main_size_str);
 
     char label[64];
-    char st[24];
+    char st[20];
     snprintf(label, sizeof(label), "Creating main partition (%.8s)",
              plan.main_size_str);
-    exec_step_row(&y, label, "...", UI_COL_ACCENT);
+    int si = prep_add_step(steps, &step_count, label, "...", UI_TONE_ACCENT);
+    ui_prep_render(section, plan.partition_name, steps, step_count);
+
     /* Use FIO_O_* (PS2 IOP-side flag values) rather than newlib's
      * POSIX O_*. They differ — FIO_O_WRONLY=0x02 vs newlib O_WRONLY=0x01
      * — and apa-hdl's ioctl2AddSub does `if (!(mode & O_WRONLY)) return
@@ -276,23 +242,25 @@ int execute_install(const install_plan_t *plan_in) {
     int fd = fileXioOpen(create_cmd, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC,
                          0644);
     if (fd < 0) {
-      snprintf(st, sizeof(st), "FAIL (%d)", fd);
-      y--;
-      exec_step_row(&y, label, st, UI_COL_ERR);
+      snprintf(st, sizeof(st), "FAIL %d", fd);
+      prep_set_step(steps, si, st, UI_TONE_ERR);
+      ui_prep_render(section, plan.partition_name, steps, step_count);
       last_err = fd;
       /* -ENOSPC: no contiguous hole for this bucket. Drop to the
        * next smaller bucket (for main + subs) and try again. */
       if (fd == -ENOSPC &&
           replan_partitions(&plan, plan.main_part_size_mb - 1) == 0) {
-        exec_step_row(&y, "Fragmented space - retrying smaller buckets",
-                      "RETRY", UI_COL_WARN);
+        prep_add_step(steps, &step_count,
+                      "Fragmented space - trying smaller buckets", "RETRY",
+                      UI_TONE_WARN);
+        ui_prep_render(section, plan.partition_name, steps, step_count);
         continue;
       }
-      ui_fg(UI_COL_TEXT);
+      delay_ms(900);
       return -1;
     }
-    y--;
-    exec_step_row(&y, label, "OK", UI_COL_OK);
+    prep_set_step(steps, si, "OK", UI_TONE_OK);
+    ui_prep_render(section, plan.partition_name, steps, step_count);
 
     int sub_failed = 0;
     int i;
@@ -300,19 +268,22 @@ int execute_install(const install_plan_t *plan_in) {
       const char *sz = plan.sub_size_strs[i];
       snprintf(label, sizeof(label), "Adding sub-partition %d/%d (%.8s)", i + 1,
                plan.subs_needed, sz);
-      exec_step_row(&y, label, "...", UI_COL_ACCENT);
+      int sub_i =
+          prep_add_step(steps, &step_count, label, "...", UI_TONE_ACCENT);
+      ui_prep_render(section, plan.partition_name, steps, step_count);
+
       int sret =
           fileXioIoctl2(fd, HIOCADDSUB, (char *)sz, strlen(sz) + 1, NULL, 0);
       if (sret < 0) {
-        snprintf(st, sizeof(st), "FAIL (%d)", sret);
-        y--;
-        exec_step_row(&y, label, st, UI_COL_ERR);
+        snprintf(st, sizeof(st), "FAIL %d", sret);
+        prep_set_step(steps, sub_i, st, UI_TONE_ERR);
+        ui_prep_render(section, plan.partition_name, steps, step_count);
         last_err = sret;
         sub_failed = 1;
         break;
       }
-      y--;
-      exec_step_row(&y, label, "OK", UI_COL_OK);
+      prep_set_step(steps, sub_i, "OK", UI_TONE_OK);
+      ui_prep_render(section, plan.partition_name, steps, step_count);
     }
     fileXioClose(fd);
 
@@ -320,11 +291,13 @@ int execute_install(const install_plan_t *plan_in) {
       fileXioRemove(hdd_path);
       if (last_err == -ENOSPC &&
           replan_partitions(&plan, plan.main_part_size_mb - 1) == 0) {
-        exec_step_row(&y, "Fragmented space - retrying smaller buckets",
-                      "RETRY", UI_COL_WARN);
+        prep_add_step(steps, &step_count,
+                      "Fragmented space - trying smaller buckets", "RETRY",
+                      UI_TONE_WARN);
+        ui_prep_render(section, plan.partition_name, steps, step_count);
         continue;
       }
-      ui_fg(UI_COL_TEXT);
+      delay_ms(900);
       return -1;
     }
     break;
@@ -338,101 +311,23 @@ int execute_install(const install_plan_t *plan_in) {
   strncpy(args.GameTitle, plan.volume_id, sizeof(args.GameTitle) - 1);
   strncpy(args.StartupPath, plan.startup_id, sizeof(args.StartupPath) - 1);
 
-  exec_step_row(&y, "Formatting HDL header", "...", UI_COL_ACCENT);
+  int fi = prep_add_step(steps, &step_count, "Formatting HDL header", "...",
+                         UI_TONE_ACCENT);
+  ui_prep_render(section, plan.partition_name, steps, step_count);
+
   int ret = fileXioFormat("hdl0:", hdd_path, (const char *)&args, sizeof(args));
   if (ret < 0) {
-    char st[24];
-    snprintf(st, sizeof(st), "FAIL (%d)", ret);
-    y--;
-    exec_step_row(&y, "Formatting HDL header", st, UI_COL_ERR);
-    ui_fg(UI_COL_TEXT);
+    char st[20];
+    snprintf(st, sizeof(st), "FAIL %d", ret);
+    prep_set_step(steps, fi, st, UI_TONE_ERR);
+    ui_prep_render(section, plan.partition_name, steps, step_count);
     fileXioRemove(hdd_path);
+    delay_ms(900);
     return -1;
   }
-  y--;
-  exec_step_row(&y, "Formatting HDL header", "OK", UI_COL_OK);
-  ui_fg(UI_COL_TEXT);
-
+  prep_set_step(steps, fi, "OK", UI_TONE_OK);
+  ui_prep_render(section, plan.partition_name, steps, step_count);
   return 0;
-}
-
-static void draw_stream_steps(int y, int mount_st, int open_st, int iso_st,
-                              int iso_parts) {
-  /* st: 0 = pending, 1 = OK, -1 = FAIL */
-  scr_setbgcolor(UI_COL_BG);
-  scr_clearline(y);
-  scr_setXY(UI_LEFT_COL, y);
-
-  scr_setbgcolor(UI_COL_ACCENT);
-  scr_setfontcolor(UI_COL_ACCENT);
-  scr_printf(" ");
-
-  scr_setbgcolor(UI_COL_CARD);
-  scr_setfontcolor(UI_COL_MUTED);
-  scr_printf("  Steps:   ");
-
-  scr_setfontcolor(UI_COL_MUTED);
-  scr_printf("Mount ");
-  scr_setfontcolor(mount_st > 0 ? UI_COL_OK
-                                : (mount_st < 0 ? UI_COL_ERR : UI_COL_DIM));
-  scr_printf("%s", mount_st > 0 ? "[OK]   "
-                                : (mount_st < 0 ? "[FAIL] " : "[...]  "));
-
-  scr_setfontcolor(UI_COL_MUTED);
-  scr_printf("Stream ");
-  scr_setfontcolor(open_st > 0 ? UI_COL_OK
-                               : (open_st < 0 ? UI_COL_ERR : UI_COL_DIM));
-  scr_printf("%s", open_st > 0 ? "[OK]   "
-                               : (open_st < 0 ? "[FAIL] " : "[...]  "));
-
-  scr_setfontcolor(UI_COL_MUTED);
-  scr_printf("Source ");
-
-  char src_tok[27];
-  if (iso_st > 0 && iso_parts > 1)
-    snprintf(src_tok, sizeof(src_tok), "[OK %dp]", iso_parts);
-  else if (iso_st > 0)
-    snprintf(src_tok, sizeof(src_tok), "[OK]");
-  else if (iso_st < 0)
-    snprintf(src_tok, sizeof(src_tok), "[FAIL]");
-  else
-    snprintf(src_tok, sizeof(src_tok), "[...]");
-
-  /* Width used so far: 1 + 11 + 6 + 7 + 7 + 7 + 7 = 46; pad to 72 (26 cols). */
-  scr_setfontcolor(iso_st > 0 ? UI_COL_OK
-                              : (iso_st < 0 ? UI_COL_ERR : UI_COL_DIM));
-  scr_printf("%-26.26s", src_tok);
-  scr_setbgcolor(UI_COL_BG);
-}
-
-static void draw_stream_progress_card(int y, uint32_t stripe, int pct,
-                                      uint32_t fill_col, const char *stats) {
-  char pct_str[16];
-  snprintf(pct_str, sizeof(pct_str), "%3d%%", pct);
-
-  ui_draw_card_blank(y, stripe, UI_COL_CARD);
-  ui_draw_card_split_row(y + 1, stripe, "TRANSFER PROGRESS", UI_COL_MUTED,
-                         pct_str, fill_col, UI_COL_CARD, 2);
-
-  /* Bar row: 1-col stripe + 2 pad + 66-col bar + 3 pad = 72 cols. */
-  scr_setbgcolor(UI_COL_BG);
-  scr_clearline(y + 2);
-  scr_setXY(UI_LEFT_COL, y + 2);
-  scr_setbgcolor(stripe);
-  scr_setfontcolor(stripe);
-  scr_printf(" ");
-  scr_setbgcolor(UI_COL_CARD);
-  scr_setfontcolor(UI_COL_CARD);
-  scr_printf("  ");
-  ui_draw_progress_bar(UI_LEFT_COL + 3, y + 2, 66, pct, fill_col, UI_COL_TRACK);
-  scr_setXY(UI_LEFT_COL + 69, y + 2);
-  scr_setbgcolor(UI_COL_CARD);
-  scr_setfontcolor(UI_COL_CARD);
-  scr_printf("   ");
-  scr_setbgcolor(UI_COL_BG);
-
-  ui_draw_card_row(y + 3, stripe, stats, UI_COL_TEXT, UI_COL_CARD);
-  ui_draw_card_blank(y + 4, stripe, UI_COL_CARD);
 }
 
 int stream_iso_to_partition(const install_plan_t *plan, const char *iso_path) {
@@ -445,81 +340,68 @@ int stream_iso_to_partition(const install_plan_t *plan, const char *iso_path) {
                           ? "CD"
                           : (plan->layer1_start > 0 ? "DVD9" : "DVD");
 
-  /* Fresh themed screen so the progress card never fights prior text. */
-  ui_clear();
-  ui_draw_header("Installing Game", plan->partition_name);
-  ui_draw_title_badge(
-      UI_TITLE_ROW,
-      plan->volume_id[0] ? plan->volume_id : plan->partition_name, UI_COL_TEXT,
-      media, UI_COL_BG, UI_COL_ACCENT);
+  char speed_str[24] = "-- MB/s";
+  char el_str[16] = "0:00";
+  char eta_str[16] = "--:--";
+  char status_msg[96] = "";
 
-  static const ui_key_hint_t keys[] = {
-      {"/\\", "Cancel & remove partial game", UI_COL_KEY_TRI},
-  };
-  ui_draw_footer_keys(keys, 1);
+  ui_stream_view_t view;
+  memset(&view, 0, sizeof(view));
+  view.partition_name = plan->partition_name;
+  view.title = plan->volume_id;
+  view.media = media;
+  view.iso_path = iso_path;
+  view.total_mb = total_mb;
+  view.speed_str = speed_str;
+  view.elapsed_str = el_str;
+  view.eta_str = eta_str;
+  view.status_msg = status_msg;
+  view.status_tone = UI_TONE_ACCENT;
 
-  char short_iso[56];
-  ui_short_path(iso_path, short_iso, sizeof(short_iso));
-  char src_line[UI_CONTENT_W + 1];
-  snprintf(src_line, sizeof(src_line), "  Source:  %.54s", short_iso);
+  ui_stream_render(&view);
 
-  char total_sz[24];
-  ui_fmt_size((uint32_t)total_mb, total_sz, sizeof(total_sz));
-  char size_line[96];
-  snprintf(size_line, sizeof(size_line),
-           "  Size:    %s (%u MB)   Est. ~%u min over USB 1.1", total_sz,
-           total_mb, (total_mb + 59) / 60);
-
-  ui_draw_card_blank(UI_BODY_ROW, UI_COL_ACCENT, UI_COL_CARD);
-  ui_draw_card_row(UI_BODY_ROW + 1, UI_COL_ACCENT, src_line, UI_COL_TEXT,
-                   UI_COL_CARD);
-  ui_draw_card_row(UI_BODY_ROW + 2, UI_COL_ACCENT, size_line, UI_COL_MUTED,
-                   UI_COL_CARD);
-  draw_stream_steps(UI_BODY_ROW + 3, 0, 0, 0, 0);
-  ui_draw_card_blank(UI_BODY_ROW + 4, UI_COL_ACCENT, UI_COL_CARD);
-
-  ui_draw_split_row(
-      UI_STATUS_ROW,
-      "Keep the PS2 powered on and USB stick connected during copy.",
-      UI_COL_DIM, "", UI_COL_BG, UI_COL_BG, 0);
-
-  const int msg_y = UI_BODY_ROW + 13;
   int ret = fileXioMount("hdl0:", hdd_path, FIO_MT_RDWR);
   if (ret < 0) {
-    draw_stream_steps(UI_BODY_ROW + 3, -1, 0, 0, 0);
-    char emsg[UI_CONTENT_W + 1];
-    snprintf(emsg, sizeof(emsg), "  Failed to mount HDL partition (code %d).",
-             ret);
-    ui_draw_card_row(msg_y, UI_COL_ERR, emsg, UI_COL_ERR, UI_COL_CARD);
-    ui_fg(UI_COL_TEXT);
-    return -1;
+    view.mount_st = -1;
+    view.status_tone = UI_TONE_ERR;
+    snprintf(status_msg, sizeof(status_msg),
+             "Failed to mount HDL partition (code %d).", ret);
+    ui_stream_render(&view);
+    delay_ms(1200);
+    return STREAM_ERROR;
   }
-  draw_stream_steps(UI_BODY_ROW + 3, 1, 0, 0, 0);
+  view.mount_st = 1;
+  ui_stream_render(&view);
 
   int hdl_fd = fileXioOpen("hdl0:", FIO_O_RDWR);
   if (hdl_fd < 0) {
-    draw_stream_steps(UI_BODY_ROW + 3, 1, -1, 0, 0);
-    char emsg[UI_CONTENT_W + 1];
-    snprintf(emsg, sizeof(emsg), "  Failed to open HDL stream (code %d).",
-             hdl_fd);
-    ui_draw_card_row(msg_y, UI_COL_ERR, emsg, UI_COL_ERR, UI_COL_CARD);
-    ui_fg(UI_COL_TEXT);
+    view.open_st = -1;
+    view.status_tone = UI_TONE_ERR;
+    snprintf(status_msg, sizeof(status_msg),
+             "Failed to open HDL stream (code %d).", hdl_fd);
+    ui_stream_render(&view);
     fileXioUmount("hdl0:");
-    return -1;
+    delay_ms(1200);
+    return STREAM_ERROR;
   }
-  draw_stream_steps(UI_BODY_ROW + 3, 1, 1, 0, 0);
+  view.open_st = 1;
+  ui_stream_render(&view);
 
   iso_file_t iso;
   if (iso_file_open(&iso, iso_path) < 0) {
-    draw_stream_steps(UI_BODY_ROW + 3, 1, 1, -1, 0);
-    ui_draw_card_row(msg_y, UI_COL_ERR, "  Failed to open source ISO file.",
-                     UI_COL_ERR, UI_COL_CARD);
-    ui_fg(UI_COL_TEXT);
+    view.iso_st = -1;
+    view.status_tone = UI_TONE_ERR;
+    snprintf(status_msg, sizeof(status_msg),
+             "Failed to open source ISO file.");
+    ui_stream_render(&view);
     fileXioClose(hdl_fd);
     fileXioUmount("hdl0:");
-    return -1;
+    delay_ms(1200);
+    return STREAM_ERROR;
   }
-  draw_stream_steps(UI_BODY_ROW + 3, 1, 1, 1, iso.parts);
+  view.iso_st = 1;
+  view.iso_parts = iso.parts;
+  ui_stream_render(&view);
 
   /* 1 MB chunks: a sweet spot between USB-1.1 throughput
    * (~1 MB/s) and EE RAM. */
@@ -529,13 +411,7 @@ int stream_iso_to_partition(const install_plan_t *plan, const char *iso_path) {
   int last_pct = -1;
   time_t last_render = 0;
   time_t start_t = time(NULL);
-  const int card_y = UI_BODY_ROW + 6;
   int cancelled = 0;
-  char last_stats[128];
-  snprintf(last_stats, sizeof(last_stats),
-           "  0 / %u MB    -- MB/s    Elapsed 0:00    ETA --:--", total_mb);
-  draw_stream_progress_card(card_y, UI_COL_ACCENT, 0, UI_COL_ACCENT,
-                            last_stats);
 
   ui_cancel_reset();
   while (written < total) {
@@ -548,21 +424,21 @@ int stream_iso_to_partition(const install_plan_t *plan, const char *iso_path) {
                         : (uint32_t)(total - written);
     int got = iso_file_read(&iso, buf, want);
     if (got <= 0) {
-      char emsg[UI_CONTENT_W + 1];
-      snprintf(emsg, sizeof(emsg), "  Read error at %u MB (code %d).",
-               (unsigned)(written >> 20), got);
-      ui_draw_card_row(msg_y, UI_COL_ERR, emsg, UI_COL_ERR, UI_COL_CARD);
+      view.status_tone = UI_TONE_ERR;
+      snprintf(status_msg, sizeof(status_msg),
+               "Read error at %u MB (code %d).", (unsigned)(written >> 20),
+               got);
       break;
     }
     int wrote = fileXioWrite(hdl_fd, buf, got);
     if (wrote != got) {
-      char emsg[UI_CONTENT_W + 1];
-      snprintf(emsg, sizeof(emsg), "  Write error at %u MB (%d/%d).",
-               (unsigned)(written >> 20), wrote, got);
-      ui_draw_card_row(msg_y, UI_COL_ERR, emsg, UI_COL_ERR, UI_COL_CARD);
+      view.status_tone = UI_TONE_ERR;
+      snprintf(status_msg, sizeof(status_msg),
+               "Write error at %u MB (%d/%d).", (unsigned)(written >> 20),
+               wrote, got);
       break;
     }
-    written += wrote;
+    written += (uint64_t)wrote;
 
     int pct = (int)((written * 100) / total);
     time_t now = time(NULL);
@@ -576,17 +452,14 @@ int stream_iso_to_partition(const install_plan_t *plan, const char *iso_path) {
         mbps10 = (unsigned)((written * 10ULL) >> 20) / (unsigned)elapsed;
       }
 
-      char el_str[16];
-      char eta_str[16];
       ui_fmt_time((unsigned)elapsed, el_str, sizeof(el_str));
       ui_fmt_time(eta, eta_str, sizeof(eta_str));
+      snprintf(speed_str, sizeof(speed_str), "%u.%u MB/s", mbps10 / 10,
+               mbps10 % 10);
 
-      snprintf(last_stats, sizeof(last_stats),
-               "  %u / %u MB    %u.%u MB/s    Elapsed %s    ETA %s",
-               (unsigned)(written >> 20), total_mb, mbps10 / 10, mbps10 % 10,
-               el_str, eta_str);
-      draw_stream_progress_card(card_y, UI_COL_ACCENT, pct, UI_COL_OK,
-                                last_stats);
+      view.written_mb = (unsigned)(written >> 20);
+      view.pct = pct;
+      ui_stream_render(&view);
 
       last_pct = pct;
       last_render = now;
@@ -601,40 +474,37 @@ int stream_iso_to_partition(const install_plan_t *plan, const char *iso_path) {
   fileXioClose(hdl_fd);
   fileXioUmount("hdl0:");
 
+  view.written_mb = (unsigned)(written >> 20);
+  view.pct = total > 0 ? (int)((written * 100) / total) : 0;
+
   if (cancelled) {
-    int pct = total > 0 ? (int)((written * 100) / total) : 0;
-    draw_stream_progress_card(card_y, UI_COL_WARN, pct, UI_COL_WARN,
-                              last_stats);
-    char cmsg[96];
-    snprintf(cmsg, sizeof(cmsg),
-             "  Cancelled at %u / %u MB - removing partial game...",
+    view.status_tone = UI_TONE_WARN;
+    snprintf(status_msg, sizeof(status_msg),
+             "Cancelled at %u / %u MB - removing partial game...",
              (unsigned)(written >> 20), total_mb);
-    ui_draw_card_row(msg_y, UI_COL_WARN, cmsg, UI_COL_WARN, UI_COL_CARD);
-    ui_fg(UI_COL_TEXT);
-    scr_setXY(UI_LEFT_COL, msg_y + 1);
+    ui_stream_render(&view);
+    delay_ms(500);
     return STREAM_CANCELLED;
   }
   if (written == total) {
     time_t elapsed = time(NULL) - start_t;
-    char el_str[16];
     ui_fmt_time((unsigned)elapsed, el_str, sizeof(el_str));
-    draw_stream_progress_card(card_y, UI_COL_OK, 100, UI_COL_OK, last_stats);
-    char okmsg[UI_CONTENT_W + 1];
-    snprintf(okmsg, sizeof(okmsg),
-             "  Complete in %s - ready to launch via OPL.", el_str);
-    ui_draw_card_row(msg_y, UI_COL_OK, okmsg, UI_COL_OK, UI_COL_CARD);
-    ui_fg(UI_COL_TEXT);
-    scr_setXY(UI_LEFT_COL, msg_y + 1);
+    view.pct = 100;
+    view.status_tone = UI_TONE_OK;
+    snprintf(status_msg, sizeof(status_msg),
+             "Complete in %s - ready to launch via OPL.", el_str);
+    ui_stream_render(&view);
+    delay_ms(700);
     return STREAM_OK;
   }
 
-  int pct = total > 0 ? (int)((written * 100) / total) : 0;
-  draw_stream_progress_card(card_y, UI_COL_ERR, pct, UI_COL_ERR, last_stats);
-  char fmsg[UI_CONTENT_W + 1];
-  snprintf(fmsg, sizeof(fmsg), "  Install incomplete: %u / %u MB written.",
-           (unsigned)(written >> 20), total_mb);
-  ui_draw_card_row(msg_y + 1, UI_COL_ERR, fmsg, UI_COL_ERR, UI_COL_CARD);
-  ui_fg(UI_COL_TEXT);
-  scr_setXY(UI_LEFT_COL, msg_y + 2);
+  view.status_tone = UI_TONE_ERR;
+  if (status_msg[0] == '\0') {
+    snprintf(status_msg, sizeof(status_msg),
+             "Install incomplete: %u / %u MB written.",
+             (unsigned)(written >> 20), total_mb);
+  }
+  ui_stream_render(&view);
+  delay_ms(1200);
   return STREAM_ERROR;
 }

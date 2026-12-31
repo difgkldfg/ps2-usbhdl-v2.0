@@ -1,4 +1,3 @@
-#include <debug.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -10,7 +9,6 @@
 #include <io_common.h>
 
 #include "iso.h"
-#include "ui.h"
 
 /* HDL partition layout constants. Main partitions reserve 4 MB
  * for the HDL header zone; sub-partitions reserve ~1 MB. The APA
@@ -566,67 +564,4 @@ int compute_install_plan(const char *iso_path, install_plan_t *plan,
 
   plan->valid = 1;
   return 0;
-}
-
-void print_install_plan(const install_plan_t *plan) {
-  int y = scr_getY();
-  if (!plan->valid) {
-    ui_draw_card_row(y, UI_COL_ERR,
-                     "  Invalid ISO (could not read ISO9660 header)",
-                     UI_COL_ERR, UI_COL_CARD);
-    scr_setXY(UI_LEFT_COL, y + 1);
-    return;
-  }
-  const char *media = "DVD";
-  if (plan->disc_type == 0x12)
-    media = "CD";
-  else if (plan->layer1_start > 0)
-    media = "DVD9";
-
-  char sz[24];
-  ui_fmt_size(plan->iso_size_mb, sz, sizeof(sz));
-
-  char row1[UI_CONTENT_W + 1];
-  snprintf(row1, sizeof(row1), "  Title:      %.52s",
-           plan->volume_id[0] ? plan->volume_id : "(untitled)");
-  ui_draw_card_split_row(y, UI_COL_ACCENT, row1, UI_COL_TEXT, media,
-                         UI_COL_ACCENT, UI_COL_CARD, 1);
-
-  char row2[UI_CONTENT_W + 1];
-  snprintf(row2, sizeof(row2), "  Partition:  %.40s", plan->partition_name);
-  ui_draw_card_row(y + 1, UI_COL_ACCENT, row2, UI_COL_ACCENT, UI_COL_CARD);
-
-  char layout[48];
-  size_t off = (size_t)snprintf(layout, sizeof(layout), "%s",
-                                plan->main_size_str ? plan->main_size_str : "");
-  if (plan->subs_needed > 0) {
-    int i;
-    for (i = 0; i < plan->subs_needed && off + 8 < sizeof(layout); i++) {
-      off += (size_t)snprintf(layout + off, sizeof(layout) - off, " + %s",
-                              plan->sub_size_strs[i]);
-    }
-  }
-
-  char row3[144];
-  if (plan->subs_needed > 0) {
-    char total_sz[24];
-    ui_fmt_size(plan->main_part_size_mb + plan->subs_total_size_mb, total_sz,
-                sizeof(total_sz));
-    snprintf(row3, sizeof(row3), "  Size:       %s (%u MB) -> %s (%s)", sz,
-             (unsigned)plan->iso_size_mb, layout, total_sz);
-  } else {
-    snprintf(row3, sizeof(row3), "  Size:       %s (%u MB) -> %s partition",
-             sz, (unsigned)plan->iso_size_mb, layout);
-  }
-  ui_draw_card_row(y + 2, UI_COL_ACCENT, row3, UI_COL_MUTED, UI_COL_CARD);
-  y += 3;
-
-  if (plan->iso_size_mb > 4500 && plan->layer1_start == 0) {
-    ui_draw_card_row(y, UI_COL_WARN,
-                     "  WARNING: DVD9-sized image but layer-1 break not found",
-                     UI_COL_WARN, UI_COL_CARD);
-    y++;
-  }
-  ui_fg(UI_COL_TEXT);
-  scr_setXY(UI_LEFT_COL, y);
 }

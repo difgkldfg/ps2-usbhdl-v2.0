@@ -46,7 +46,6 @@ int is_iso_split_first_part(const char *name);
  * main and sub buckets are never chosen above it. */
 int compute_install_plan(const char *iso_path, install_plan_t *plan,
                          uint32_t hdd_max_partition_mb);
-void print_install_plan(const install_plan_t *plan);
 
 /* Recompute main + sub buckets for an already-parsed plan, never
  * exceeding cap_mb (and never above the plan's HDD cap). Used to

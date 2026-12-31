@@ -2,14 +2,16 @@
 #define PS2USBHDL_HDL_H
 
 #include "iso.h"
+#include "ui.h"
 
 /* Return codes shared by install_one / stream_iso_to_partition. */
 #define STREAM_OK 0
 #define STREAM_ERROR (-1)
 #define STREAM_CANCELLED (-2)
 
-/* Print HDD presence + size summary + PFS partition names. */
-void show_hdd(void);
+/* Populate a UI-ready snapshot of internal HDD presence, capacity, max
+ * partition size, and PFS partition summary. */
+void hdd_fill_ui_info(ui_hdd_info_t *out);
 
 /* Query free/total HDD space in MiB via hddGetInfo(). Returns 0 on
  * success, -1 if the HDD is missing or not APA-formatted. Either
@@ -47,7 +49,7 @@ int partition_remove(const char *target);
  * -ENOSPC (fragmented free space), the layout is re-planned with
  * smaller buckets and retried. On failure the half-created
  * partition is removed so the disk doesn't accumulate garbage. */
-int execute_install(const install_plan_t *plan);
+int execute_install(const install_plan_t *plan, const char *section);
 
 /* Mount hdl0: against the named partition and stream the ISO into
  * the partition's data area in 1 MB chunks. Renders a 2-line

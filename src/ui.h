@@ -4,176 +4,197 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ui_gfx.h"
+
 #define MAX_ISOS 16  /* upper bound for the install-flow ISO list */
 #define MAX_PARTS 24 /* upper bound for the manage-flow partition list */
 
-/* PS2 GS debug-screen color format: 0x00BBGGRR. */
-#define UI_COLOR(r, g, b)                                                      \
-  ((uint32_t)(r) | ((uint32_t)(g) << 8) | ((uint32_t)(b) << 16))
-
-/* Cohesive PS2 Midnight Blue palette tuned for high contrast and
- * legibility on both CRT composite and HDMI-scaled displays. */
-#define UI_COL_BG UI_COLOR(8, 12, 24)
-#define UI_COL_BAR_BG UI_COLOR(14, 24, 48)
-#define UI_COL_CARD UI_COLOR(17, 26, 46)
-#define UI_COL_CARD_ALT UI_COLOR(13, 20, 36)
-#define UI_COL_SEL_BG UI_COLOR(28, 76, 148)
-#define UI_COL_SEL_OK_BG UI_COLOR(18, 56, 46)
-#define UI_COL_TRACK UI_COLOR(30, 44, 72)
-#define UI_COL_RULE UI_COLOR(44, 64, 102)
-
-#define UI_COL_TEXT UI_COLOR(238, 244, 252)
-#define UI_COL_MUTED UI_COLOR(160, 178, 204)
-#define UI_COL_DIM UI_COLOR(116, 136, 166)
-#define UI_COL_ACCENT UI_COLOR(72, 210, 255)
-#define UI_COL_OK UI_COLOR(78, 228, 142)
-#define UI_COL_WARN UI_COLOR(255, 204, 72)
-#define UI_COL_ERR UI_COLOR(255, 102, 102)
-
-/* PlayStation DualShock-inspired keycap badge colors. */
-#define UI_COL_KEY_CROSS UI_COLOR(32, 102, 198)
-#define UI_COL_KEY_CIRCLE UI_COLOR(194, 58, 72)
-#define UI_COL_KEY_TRI UI_COLOR(30, 148, 96)
-#define UI_COL_KEY_NEUTRAL UI_COLOR(48, 66, 98)
-#define UI_COL_KEY_TEXT UI_COLOR(250, 252, 255)
-
-/* Centered safe layout grid for 80x27 PS2 debug screen.
- * Row 0 and rows 25+ stay clear for CRT overscan safety;
- * columns 0-3 and 76-79 provide symmetric left/right margins. */
-#define UI_LEFT_COL 4
-#define UI_CONTENT_W 72
-#define UI_HEADER_ROW 1
-#define UI_TITLE_ROW 3
-#define UI_COL_HDR_ROW 4
-#define UI_BODY_ROW 5
-#define UI_STATUS_ROW 22
-#define UI_FOOTER_ROW 24
-
-/* Keycap hint entry for ui_draw_footer_keys(). */
+/* Structured entry for the multi-select picker so USB and HDD lists
+ * render crisp aligned pill badges and right-aligned metadata. */
 typedef struct {
-  const char *key;
+  char tag[8];        /* optional left pill, e.g. "DVD", "CD", "USB" */
+  gfx_col_t tag_col;  /* badge fill color */
+  gfx_col_t tag_fg;   /* badge text color */
+  char label[128];    /* primary row text */
+  char meta[32];      /* right-aligned metadata, e.g. "3.98 GB" */
+} ui_pick_entry_t;
+
+/* Footer PlayStation button hint item. */
+typedef enum {
+  UI_KEY_DPAD = 0,
+  UI_KEY_CROSS,
+  UI_KEY_CIRCLE,
+  UI_KEY_TRIANGLE,
+  UI_KEY_SQUARE
+} ui_key_kind_t;
+
+typedef struct {
+  ui_key_kind_t kind;
   const char *label;
-  uint32_t key_bg;
 } ui_key_hint_t;
 
-/* Initialize the debug screen, hide the blinking text cursor, apply the
- * color theme, and clear the canvas. */
+/* Tone selector for cards, badges, and status screens. */
+typedef enum {
+  UI_TONE_ACCENT = 0,
+  UI_TONE_OK,
+  UI_TONE_WARN,
+  UI_TONE_ERR,
+  UI_TONE_MUTED
+} ui_tone_t;
+
+/* Live state snapshot for the streaming transfer dashboard. */
+typedef struct {
+  const char *partition_name;
+  const char *title;
+  const char *media;
+  const char *iso_path;
+  unsigned total_mb;
+  unsigned written_mb;
+  int pct;
+  int mount_st;  /* 0 pending, 1 ok, -1 fail */
+  int open_st;   /* 0 pending, 1 ok, -1 fail */
+  int iso_st;    /* 0 pending, 1 ok, -1 fail */
+  int iso_parts; /* >1 for split sets */
+  const char *speed_str;
+  const char *elapsed_str;
+  const char *eta_str;
+  const char *status_msg;
+  ui_tone_t status_tone;
+} ui_stream_view_t;
+
+/* Live state for HDD summary panel rendered inside Main Menu & No-Pad. */
+typedef struct {
+  int present;
+  uint32_t free_mb;
+  uint32_t total_mb;
+  uint32_t max_part_mb;
+  int pfs_count;
+  char pfs_summary[64];
+} ui_hdd_info_t;
+
+/* Step entry for live install preparation screen. */
+#define UI_MAX_PREP_STEPS 8
+typedef struct {
+  char label[64];
+  char status[20];
+  ui_tone_t tone;
+} ui_prep_step_t;
+
+/* Initialize graphical UI (gsKit + fonts + icons). */
 void ui_theme_init(void);
 
-/* Set foreground color and reset background to UI_COL_BG. */
-void ui_fg(uint32_t color);
-
-/* Clear the entire screen using the theme background color and place
- * the cursor at the top-left of the content body area. */
-void ui_clear(void);
-
-/* Clear one row `y` with UI_COL_BG and move cursor to UI_LEFT_COL. */
-void ui_clear_row(int y);
-
-/* Draw the persistent top app bar with the ps2-usbhdl brand mark,
- * current `section` name, and optional right-aligned status badge. */
-void ui_draw_header(const char *section, const char *right);
-
-/* Draw the screen title at row `y`, optionally with a colored pill
- * badge right-aligned on the same row. */
-void ui_draw_title(int y, const char *title, uint32_t color);
-void ui_draw_title_badge(int y, const char *title, uint32_t title_col,
-                         const char *badge, uint32_t badge_fg,
-                         uint32_t badge_bg);
-
-/* Draw the persistent bottom footer bar (plain text or keycap pills). */
-void ui_draw_footer(const char *hint);
+/* Shared screen chrome helpers. */
+void ui_draw_header(const char *section, const char *right_badge,
+                    ui_tone_t badge_tone);
+void ui_draw_title(const char *title, ui_tone_t tone, const char *badge,
+                   ui_tone_t badge_tone);
+void ui_draw_footer_msg(const char *text);
 void ui_draw_footer_keys(const ui_key_hint_t *keys, int count);
 
-/* Draw a subtle horizontal hairline rule across the content width. */
-void ui_draw_rule(int y, uint32_t color);
+/* Draw a complete framed message / status card screen immediately. */
+void ui_show_message(const char *section, const char *hdd_badge,
+                     const char *title, const char *title_badge,
+                     ui_tone_t tone, gfx_icon_t icon, const char *heading,
+                     const char *line1, const char *line2,
+                     const char *footer_msg);
 
-/* Draw a full-width solid bar row filled with `bg`. */
-void ui_draw_bar_row(int y, const char *text, uint32_t fg, uint32_t bg);
+/* Draw the startup splash & IOP module boot progress frame. */
+void ui_boot_render(int step, int total, const char *label, ui_tone_t tone,
+                    const char *errors[], int err_count,
+                    const char *footer_msg);
 
-/* Draw a full-width row with left- and right-aligned text on `bg`. */
-void ui_draw_split_row(int y, const char *left, uint32_t left_fg,
-                       const char *right, uint32_t right_fg, uint32_t bg,
-                       int pad);
+/* Render one frame of the USB scan progress screen. */
+void ui_usb_scan_render(const char *hdd_badge, int pct);
 
-/* Card row helpers: 1-cell colored left accent bar + card background. */
-void ui_draw_card_blank(int y, uint32_t bar_col, uint32_t bg);
-void ui_draw_card_row(int y, uint32_t bar_col, const char *text, uint32_t fg,
-                      uint32_t bg);
-void ui_draw_card_split_row(int y, uint32_t bar_col, const char *left,
-                            uint32_t left_fg, const char *right,
-                            uint32_t right_fg, uint32_t bg, int pad);
+/* Draw the HDD storage summary glass card at `y`. */
+void ui_draw_hdd_card(float y, const ui_hdd_info_t *info);
 
-/* Draw a compact elevated message/error card starting at row `y`
- * (occupies 5 rows: top pad, heading, line1, line2, bottom pad). */
-void ui_draw_status_card(int y, uint32_t accent, const char *heading,
-                         const char *line1, const char *line2);
+/* Show a complete "No Controller" error screen. */
+void ui_show_no_pad(const ui_hdd_info_t *hdd);
 
-/* Draw a solid color progress bar starting at column `x`, row `y`. */
-void ui_draw_progress_bar(int x, int y, int width, int pct, uint32_t fill_col,
-                          uint32_t track_col);
+/* Show the clean exit goodbye screen. */
+void ui_show_exit(void);
 
-/* Format a MiB value concisely using integer math (e.g. "3.98 GB" or
- * "820 MB"). */
+/* Format a MiB value concisely using integer math ("3.98 GB" / "820 MB"). */
 void ui_fmt_size(uint32_t mb, char *out, size_t out_sz);
 
 /* Format seconds as "M:SS" or "H:MM:SS" when >= 1 hour. */
 void ui_fmt_time(unsigned secs, char *out, size_t out_sz);
 
-/* Strip a leading "mass:/" prefix and middle-truncate paths longer
- * than out_sz - 1 so both folder and filename remain visible. */
+/* Strip leading "mass:/" and middle-truncate paths longer than out_sz - 1. */
 void ui_short_path(const char *path, char *out, size_t out_sz);
 
 /* Real kernel-backed delay (DelayThread under the hood). */
 void delay_ms(int ms);
 
-/* Bring up port 0 / slot 0 once and wait for the pad to reach
- * STABLE. Returns 1 if a controller responds within timeout, 0
- * otherwise. Idempotent. */
+/* Bring up controller port 0 / slot 0 once. Returns 1 if connected. */
 int pad_init(void);
 
-/* Top-level mode picker drawn as spaced elevated cards at row `y`.
- * Returns 0 = install, 1 = manage, -1 = exit. */
-int pick_mode(int start_y);
+/* Top-level interactive main menu with HDD summary card + 3 glass action
+ * cards. Returns 0 = install, 1 = manage, -1 = exit. */
+int pick_mode(const char *hdd_badge, const ui_hdd_info_t *hdd);
 
-/* Ask whether an already-installed game may be replaced. Returns 1 on
- * Cross (replace), 0 on Circle/Triangle (keep) or when no pad is
- * connected — never overwrites silently. */
+/* Interactive modal dialog asking whether to replace an existing HDL
+ * partition. Returns 1 on Cross (replace), 0 on Circle/Triangle (keep)
+ * or if no controller is connected. */
 int confirm_replace(const char *partition_name);
 
-/* D-pad navigable multi-select picker rendered with a header, title
- * selection badge, column header, accent-striped zebra rows, scroll
- * status line, and DualShock keycap footer.
- *
- * Writes 1/0 into selected[] for each row; returns selection count
- * (0 = aborted with Triangle). Controls: D-pad move (hold to repeat),
- * Circle toggle, Cross confirm (auto-selects highlighted row if none
- * toggled), Triangle back.
- *
- * When allow_auto_single is non-zero and count == 1, item 0 is marked
- * selected and 1 is returned immediately. Pass 0 for destructive flows
- * like delete so the user always confirms explicitly. */
+/* D-pad navigable multi-select picker with pill tags, circular checkbox
+ * icons, smooth scrollbar, and DualShock button footer.
+ * Writes 1/0 into selected[]; returns count (0 = cancelled with Triangle). */
 int pick_items(const char *section, const char *header_right,
-               const char *title, const char *col_header, char items[][280],
-               int count, int selected[], int allow_auto_single);
+               const char *title, const char *col_left, const char *col_right,
+               const ui_pick_entry_t *entries, int count, int selected[],
+               int allow_auto_single);
 
-/* Show a live draining countdown bar starting at the current cursor
- * row (uses 2 rows: label + solid bar). Triangle aborts; Cross does
- * nothing. When `danger` is non-zero, uses error red instead of
- * warning amber. Returns 1 on completion, 0 if cancelled. */
-int countdown_or_cancel(int seconds, int danger);
+/* Confirmation screen with summary card + live draining countdown bar.
+ * Returns 1 if countdown finishes, 0 if cancelled with Triangle. */
+int ui_confirm_countdown(const char *section, const char *hdd_badge,
+                         const char *title, const char *badge_text,
+                         ui_tone_t tone, const char *card_lines[],
+                         int line_count, const char *note, int seconds);
 
-/* Reset the Triangle cancel edge detector used by ui_poll_cancel().
- * A Triangle button already held when the next poll runs counts as a
- * fresh press so holding Triangle around copy start still cancels. */
+/* Render the live partition-creation / format stepper screen. */
+void ui_prep_render(const char *section, const char *part_name,
+                    const ui_prep_step_t *steps, int step_count);
+
+/* Render one frame of the streaming ISO transfer dashboard. */
+void ui_stream_render(const ui_stream_view_t *view);
+
+/* Render the live delete-progress screen (reused for final summary). */
+typedef struct {
+  char name[40];
+  char status[20];
+  ui_tone_t tone;
+} ui_del_row_t;
+
+void ui_delete_render(const char *section, const char *hdd_badge,
+                      const char *title, const char *badge, ui_tone_t tone,
+                      const ui_del_row_t *rows, int row_count,
+                      const char *summary_line);
+
+/* Install plan review helpers (called during plan validation). */
+typedef struct {
+  int valid;
+  char file_short[60];
+  char title[36];
+  char partition[36];
+  char media[8];
+  char size_str[20];
+  char layout_str[88];
+  int warning_dvd9;
+} ui_plan_card_t;
+
+void ui_plan_render(const char *hdd_badge, const char *title, const char *badge,
+                    ui_tone_t tone, const ui_plan_card_t *cards, int count,
+                    int compact, const char *status_line, ui_tone_t status_tone,
+                    const char *footer_msg);
+
+/* Non-blocking Triangle cancel detector inside streaming copy loops. */
 void ui_cancel_reset(void);
-
-/* Non-blocking poll for a fresh Triangle press inside copy loops.
- * Returns 1 if Triangle was newly pressed since last poll/reset. */
 int ui_poll_cancel(void);
 
-/* Block until the user presses any button. Falls back to SleepThread()
- * if no controller is available. */
+/* Block until the user presses any controller button. */
 void wait_for_any_button(void);
 
 #endif
