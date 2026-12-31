@@ -176,7 +176,7 @@ static void build_font_texture(void) {
   tex_font.Height = FONT_TEX_H;
   tex_font.PSM = GS_PSM_CT32;
   tex_font.Filter = GS_FILTER_NEAREST;
-  tex_font.Mem = mem;
+  tex_font.Mem = (u32 *)mem;
   tex_font.Vram = gsKit_vram_alloc(
       gs, gsKit_texture_size(FONT_TEX_W, FONT_TEX_H, GS_PSM_CT32),
       GSKIT_ALLOC_USERBUFFER);
@@ -214,7 +214,7 @@ static void build_glow_texture(void) {
   tex_glow.Height = GLOW_TEX_SIZE;
   tex_glow.PSM = GS_PSM_CT32;
   tex_glow.Filter = GS_FILTER_LINEAR;
-  tex_glow.Mem = mem;
+  tex_glow.Mem = (u32 *)mem;
   tex_glow.Vram = gsKit_vram_alloc(
       gs, gsKit_texture_size(GLOW_TEX_SIZE, GLOW_TEX_SIZE, GS_PSM_CT32),
       GSKIT_ALLOC_USERBUFFER);
@@ -415,7 +415,7 @@ static void build_atlas_texture(void) {
   tex_atlas.Height = ATLAS_TEX_H;
   tex_atlas.PSM = GS_PSM_CT32;
   tex_atlas.Filter = GS_FILTER_LINEAR;
-  tex_atlas.Mem = mem;
+  tex_atlas.Mem = (u32 *)mem;
   tex_atlas.Vram = gsKit_vram_alloc(
       gs, gsKit_texture_size(ATLAS_TEX_W, ATLAS_TEX_H, GS_PSM_CT32),
       GSKIT_ALLOC_USERBUFFER);
