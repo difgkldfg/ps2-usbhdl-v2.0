@@ -69,24 +69,28 @@ static void fill_plan_card(const char *iso_path, const install_plan_t *plan,
   else
     snprintf(c->media, sizeof(c->media), "DVD");
 
-  ui_fmt_size(plan->iso_size_mb, c->size_str, sizeof(c->size_str));
+  char size_buf[20];
+  ui_fmt_size(plan->iso_size_mb, size_buf, sizeof(size_buf));
+  snprintf(c->size_str, sizeof(c->size_str), "%.19s", size_buf);
 
-  char buckets[32];
-  size_t off = (size_t)snprintf(buckets, sizeof(buckets), "%s",
-                                plan->main_size_str ? plan->main_size_str : "");
+  char buckets[36];
+  size_t off =
+      (size_t)snprintf(buckets, sizeof(buckets), "%.4s",
+                       plan->main_size_str ? plan->main_size_str : "");
   int i;
   for (i = 0; i < plan->subs_needed && off + 6 < sizeof(buckets); i++) {
-    off += (size_t)snprintf(buckets + off, sizeof(buckets) - off, "+%s",
-                            plan->sub_size_strs[i]);
+    off += (size_t)snprintf(buckets + off, sizeof(buckets) - off, "+%.4s",
+                            plan->sub_size_strs[i] ? plan->sub_size_strs[i]
+                                                   : "");
   }
   if (plan->subs_needed > 0) {
     char tot_sz[20];
     ui_fmt_size(plan->main_part_size_mb + plan->subs_total_size_mb, tot_sz,
                 sizeof(tot_sz));
-    snprintf(c->layout_str, sizeof(c->layout_str), "%s -> %s (%s)", c->size_str,
-             buckets, tot_sz);
+    snprintf(c->layout_str, sizeof(c->layout_str), "%.19s -> %.35s (%.19s)",
+             size_buf, buckets, tot_sz);
   } else {
-    snprintf(c->layout_str, sizeof(c->layout_str), "%s -> %s", c->size_str,
+    snprintf(c->layout_str, sizeof(c->layout_str), "%.19s -> %.35s", size_buf,
              buckets);
   }
 
